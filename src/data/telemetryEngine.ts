@@ -262,15 +262,7 @@ const SEEDS: Record<VehicleProfile, Seed> = {
 
 const FLEET_CONFIG: { id: string; profile: VehicleProfile }[] = [
     { id: 'V101', profile: 'aggressive_accel' },
-    { id: 'V102', profile: 'aggressive_brake' },
-    { id: 'V103', profile: 'aggressive_deep' },
-    { id: 'V104', profile: 'charging_ac' },
-    { id: 'V105', profile: 'charging_dc' },
-    { id: 'V106', profile: 'overheating' },
-    { id: 'V107', profile: 'aging_fast' },
-    { id: 'V108', profile: 'normal_city' },
-    { id: 'V109', profile: 'normal_highway' },
-    { id: 'V110', profile: 'aging_calm' },
+    { id: 'V102', profile: 'normal_highway' },
 ];
 
 // ═══════════════════ Initialisation ══════════════════════════

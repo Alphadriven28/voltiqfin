@@ -13,7 +13,7 @@ import { useTelemetry } from '../contexts/TelemetryContext';
 import type { TelemetrySnapshot } from '../data/telemetryEngine';
 import './VehicleDiagnostics.css';
 
-const VEHICLE_IDS = ['V101', 'V102', 'V103', 'V104', 'V105', 'V106', 'V107', 'V108', 'V109', 'V110'];
+const VEHICLE_IDS = ['V101', 'V102'];
 
 export default function VehicleDiagnostics() {
     const { snapshots, getVehicle, history, secondsAgo, isStreaming } = useTelemetry();

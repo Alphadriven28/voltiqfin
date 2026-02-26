@@ -110,16 +110,7 @@ function generateTimeSeries(months: number, baseValue: number, decay: number, no
 // ---------- Vehicle Fleet ----------
 
 const vehicleNames = [
-    'EV-BUS-001', 'EV-BUS-002', 'EV-BUS-003', 'EV-BUS-004', 'EV-BUS-005',
-    'EV-BUS-006', 'EV-BUS-007', 'EV-BUS-008', 'EV-BUS-009', 'EV-BUS-010',
-    'EV-VAN-011', 'EV-VAN-012', 'EV-VAN-013', 'EV-VAN-014', 'EV-VAN-015',
-    'EV-VAN-016', 'EV-VAN-017', 'EV-VAN-018', 'EV-VAN-019', 'EV-VAN-020',
-    'EV-TRK-021', 'EV-TRK-022', 'EV-TRK-023', 'EV-TRK-024', 'EV-TRK-025',
-    'EV-TRK-026', 'EV-TRK-027', 'EV-TRK-028', 'EV-TRK-029', 'EV-TRK-030',
-    'EV-CAR-031', 'EV-CAR-032', 'EV-CAR-033', 'EV-CAR-034', 'EV-CAR-035',
-    'EV-CAR-036', 'EV-CAR-037', 'EV-CAR-038', 'EV-CAR-039', 'EV-CAR-040',
-    'EV-BUS-041', 'EV-BUS-042', 'EV-VAN-043', 'EV-VAN-044', 'EV-TRK-045',
-    'EV-TRK-046', 'EV-CAR-047', 'EV-CAR-048', 'EV-BUS-049', 'EV-VAN-050',
+    'EV-BUS-001', 'EV-BUS-002',
 ];
 
 const riskFactors = [
