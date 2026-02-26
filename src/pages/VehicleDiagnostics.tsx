@@ -5,50 +5,132 @@ import {
 } from 'recharts';
 import {
     Battery, Thermometer, Zap, Gauge, Activity, AlertTriangle,
-    Calendar, MapPin, Clock, Radio,
+    MapPin, Radio, TrendingDown, TrendingUp,
 } from 'lucide-react';
 import ChartCard from '../components/shared/ChartCard';
 import StatusBadge from '../components/shared/StatusBadge';
-import { vehicles, getVehicleTimeSeries } from '../data/mockData';
+import { useTelemetry } from '../contexts/TelemetryContext';
+import type { TelemetrySnapshot } from '../data/telemetryEngine';
 import './VehicleDiagnostics.css';
 
-const tabs = ['Voltage', 'Current', 'Temperature', 'Charge Cycles', 'Energy Consumption'];
+const VEHICLE_IDS = ['V101', 'V102', 'V103', 'V104', 'V105', 'V106', 'V107', 'V108', 'V109', 'V110'];
 
 export default function VehicleDiagnostics() {
-    const [selectedId, setSelectedId] = useState(vehicles[0].id);
+    const { snapshots, getVehicle, history, secondsAgo, isStreaming } = useTelemetry();
+    const [selectedId, setSelectedId] = useState(VEHICLE_IDS[0]);
+
+    const vehicle = getVehicle(selectedId);
+    const vehicleHistory = history.get(selectedId) || [];
+
+    // ── Build chart data from rolling history ──
+    const voltageHistory = useMemo(() =>
+        vehicleHistory.map((s, i) => ({ timestamp: `T-${vehicleHistory.length - i}`, value: s.battery.packVoltage })),
+        [vehicleHistory]
+    );
+    const currentHistory = useMemo(() =>
+        vehicleHistory.map((s, i) => ({ timestamp: `T-${vehicleHistory.length - i}`, value: s.battery.packCurrent })),
+        [vehicleHistory]
+    );
+    const tempHistory = useMemo(() =>
+        vehicleHistory.map((s, i) => ({ timestamp: `T-${vehicleHistory.length - i}`, value: s.battery.batteryTemperature })),
+        [vehicleHistory]
+    );
+    const socHistory = useMemo(() =>
+        vehicleHistory.map((s, i) => ({ timestamp: `T-${vehicleHistory.length - i}`, value: s.battery.soc })),
+        [vehicleHistory]
+    );
+    const stressHistory = useMemo(() =>
+        vehicleHistory.map((s, i) => ({ timestamp: `T-${vehicleHistory.length - i}`, value: s.cloud.stressIndex })),
+        [vehicleHistory]
+    );
+    const irHistory = useMemo(() =>
+        vehicleHistory.map((s, i) => ({ timestamp: `T-${vehicleHistory.length - i}`, value: s.battery.internalResistance })),
+        [vehicleHistory]
+    );
+
+    const tabs = ['Voltage', 'Current', 'Temperature', 'SOC', 'Stress Index'];
     const [activeTab, setActiveTab] = useState(0);
 
-    const vehicle = useMemo(() => vehicles.find(v => v.id === selectedId) || vehicles[0], [selectedId]);
-    const timeSeries = useMemo(() => getVehicleTimeSeries(selectedId), [selectedId]);
+    const chartDataMap = [voltageHistory, currentHistory, tempHistory, socHistory, stressHistory];
+    const chartColors = ['#2563EB', '#8B5CF6', '#EF4444', '#10B981', '#F59E0B'];
+    const chartLabels = ['Voltage (V)', 'Current (A)', 'Temperature (°C)', 'SOC (%)', 'Stress Index'];
+
+    if (!vehicle) {
+        return (
+            <div className="page">
+                <div className="page-header">
+                    <h1 className="page-title">Vehicle Diagnostics</h1>
+                    <p className="page-subtitle">Waiting for live telemetry data…</p>
+                </div>
+            </div>
+        );
+    }
 
     const metrics = [
-        { label: 'SOH', value: `${vehicle.soh}%`, color: vehicle.soh >= 90 ? '#10B981' : vehicle.soh >= 80 ? '#F59E0B' : '#EF4444', icon: <Activity size={18} /> },
-        { label: 'SOC', value: `${vehicle.soc}%`, color: vehicle.soc >= 50 ? '#10B981' : vehicle.soc >= 20 ? '#F59E0B' : '#EF4444', icon: <Battery size={18} /> },
-        { label: 'Pack Voltage', value: `${vehicle.packVoltage}V`, color: '#2563EB', icon: <Zap size={18} /> },
-        { label: 'Pack Current', value: `${vehicle.packCurrent}A`, color: '#8B5CF6', icon: <Gauge size={18} /> },
-        { label: 'Max Temp', value: `${vehicle.maxTemp}°C`, color: vehicle.maxTemp > 40 ? '#EF4444' : '#F59E0B', icon: <Thermometer size={18} /> },
-        { label: 'Min Temp', value: `${vehicle.minTemp}°C`, color: '#6366F1', icon: <Thermometer size={18} /> },
-        { label: 'Int. Resistance', value: `${vehicle.internalResistance}mΩ`, color: vehicle.internalResistance > 90 ? '#EF4444' : '#3B82F6', icon: <Radio size={18} /> },
-        { label: 'Imbalance Idx', value: `${vehicle.imbalanceIndex}`, color: vehicle.imbalanceIndex > 5 ? '#EF4444' : '#10B981', icon: <AlertTriangle size={18} /> },
+        {
+            label: 'SOH',
+            value: `${vehicle.battery.soh.toFixed(1)}%`,
+            color: vehicle.battery.soh >= 90 ? '#10B981' : vehicle.battery.soh >= 85 ? '#F59E0B' : '#EF4444',
+            icon: <Activity size={18} />,
+        },
+        {
+            label: 'SOC',
+            value: `${vehicle.battery.soc.toFixed(1)}%`,
+            color: vehicle.battery.soc >= 50 ? '#10B981' : vehicle.battery.soc >= 20 ? '#F59E0B' : '#EF4444',
+            icon: <Battery size={18} />,
+        },
+        {
+            label: 'Pack Voltage',
+            value: `${vehicle.battery.packVoltage.toFixed(2)}V`,
+            color: '#2563EB',
+            icon: <Zap size={18} />,
+        },
+        {
+            label: 'Pack Current',
+            value: `${vehicle.battery.packCurrent > 0 ? '+' : ''}${vehicle.battery.packCurrent.toFixed(1)}A`,
+            color: vehicle.battery.packCurrent < 0 ? '#2563EB' : '#8B5CF6',
+            icon: <Gauge size={18} />,
+        },
+        {
+            label: 'Temperature',
+            value: `${vehicle.battery.batteryTemperature.toFixed(1)}°C`,
+            color: vehicle.battery.batteryTemperature > 45 ? '#EF4444' : vehicle.battery.batteryTemperature > 38 ? '#F59E0B' : '#10B981',
+            icon: <Thermometer size={18} />,
+        },
+        {
+            label: 'Int. Resistance',
+            value: `${vehicle.battery.internalResistance.toFixed(3)}mΩ`,
+            color: vehicle.battery.internalResistance > 3.5 ? '#EF4444' : '#3B82F6',
+            icon: <Radio size={18} />,
+        },
+        {
+            label: 'Stress Index',
+            value: `${vehicle.cloud.stressIndex.toFixed(1)}`,
+            color: vehicle.cloud.stressIndex > 65 ? '#EF4444' : vehicle.cloud.stressIndex > 35 ? '#F59E0B' : '#10B981',
+            icon: <AlertTriangle size={18} />,
+        },
+        {
+            label: 'Driver Score',
+            value: `${vehicle.driverScorecard.score.toFixed(0)}`,
+            color: vehicle.driverScorecard.score >= 85 ? '#10B981' : vehicle.driverScorecard.score >= 70 ? '#2563EB' : vehicle.driverScorecard.score >= 50 ? '#F59E0B' : '#EF4444',
+            icon: vehicle.driverScorecard.trend === 'improving' ? <TrendingUp size={18} /> : vehicle.driverScorecard.trend === 'declining' ? <TrendingDown size={18} /> : <Activity size={18} />,
+        },
     ];
-
-    const chartDataMap = [
-        timeSeries.voltage,
-        timeSeries.current,
-        timeSeries.temperature,
-        timeSeries.chargeCycles,
-        timeSeries.energyConsumption,
-    ];
-
-    const chartColors = ['#2563EB', '#8B5CF6', '#EF4444', '#10B981', '#F59E0B'];
-    const chartLabels = ['Voltage (V)', 'Current (A)', 'Temperature (°C)', 'Cycles', 'Energy (kWh)'];
 
     return (
         <div className="page">
             <div className="page-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 'var(--space-4)' }}>
                 <div>
                     <h1 className="page-title">Vehicle Diagnostics</h1>
-                    <p className="page-subtitle">Individual vehicle battery analysis & trend monitoring</p>
+                    <p className="page-subtitle">
+                        Live battery analysis —{' '}
+                        {isStreaming && (
+                            <span style={{ color: 'var(--color-success)', fontWeight: 600 }}>
+                                <Radio size={12} style={{ verticalAlign: 'middle', marginRight: 4, animation: 'pulse 1.5s infinite' }} />
+                                updated {secondsAgo}s ago
+                            </span>
+                        )}
+                    </p>
                 </div>
                 <select
                     className="input select"
@@ -56,8 +138,8 @@ export default function VehicleDiagnostics() {
                     value={selectedId}
                     onChange={e => setSelectedId(e.target.value)}
                 >
-                    {vehicles.map(v => (
-                        <option key={v.id} value={v.id}>{v.id} — {v.name}</option>
+                    {VEHICLE_IDS.map(id => (
+                        <option key={id} value={id}>{id}</option>
                     ))}
                 </select>
             </div>
@@ -67,29 +149,27 @@ export default function VehicleDiagnostics() {
                 <div className="diag-header-grid">
                     <div className="diag-header-item">
                         <span className="diag-header-label"><MapPin size={14} /> Vehicle ID</span>
-                        <span className="diag-header-value">{vehicle.id}</span>
+                        <span className="diag-header-value">{vehicle.vehicleId}</span>
                     </div>
                     <div className="diag-header-item">
-                        <span className="diag-header-label"><Battery size={14} /> Chemistry</span>
-                        <span className="diag-header-value">{vehicle.chemistry}</span>
+                        <span className="diag-header-label"><Zap size={14} /> Charging</span>
+                        <span className="diag-header-value">{vehicle.cloud.chargingType}</span>
                     </div>
                     <div className="diag-header-item">
-                        <span className="diag-header-label"><Calendar size={14} /> Commissioned</span>
-                        <span className="diag-header-value">{vehicle.commissionDate}</span>
+                        <span className="diag-header-label"><Gauge size={14} /> Speed</span>
+                        <span className="diag-header-value">{vehicle.gps.speed} km/h</span>
                     </div>
                     <div className="diag-header-item">
-                        <span className="diag-header-label"><Gauge size={14} /> Mileage</span>
-                        <span className="diag-header-value">{vehicle.mileage.toLocaleString()} km</span>
+                        <span className="diag-header-label"><Activity size={14} /> Driving Mode</span>
+                        <StatusBadge status={vehicle.gps.drivingMode} />
                     </div>
                     <div className="diag-header-item">
-                        <span className="diag-header-label"><Activity size={14} /> Status</span>
-                        <StatusBadge status={vehicle.status} />
+                        <span className="diag-header-label"><AlertTriangle size={14} /> Degradation Risk</span>
+                        <StatusBadge status={vehicle.cloud.degradationRisk} />
                     </div>
                     <div className="diag-header-item">
-                        <span className="diag-header-label"><Clock size={14} /> Last Sync</span>
-                        <span className="diag-header-value" style={{ fontSize: '12px' }}>
-                            {new Date(vehicle.lastSync).toLocaleString()}
-                        </span>
+                        <span className="diag-header-label"><Radio size={14} /> Edge Signal</span>
+                        <span className="diag-header-value">{vehicle.edge.signalQuality}% · {vehicle.edge.dataLatencyMs}ms</span>
                     </div>
                 </div>
             </div>
@@ -103,14 +183,36 @@ export default function VehicleDiagnostics() {
                         </div>
                         <div className="diag-metric-info">
                             <span className="diag-metric-label">{m.label}</span>
-                            <span className="diag-metric-value" style={{ color: m.color }}>{m.value}</span>
+                            <span className="diag-metric-value" style={{ color: m.color, transition: 'color 0.3s ease' }}>
+                                {m.value}
+                            </span>
                         </div>
                     </div>
                 ))}
             </div>
 
-            {/* Trend Analysis Tabs */}
-            <ChartCard title="Trend Analysis" subtitle="Historical battery parameter trends">
+            {/* Anomaly Flags */}
+            {vehicle.cloud.anomalyFlags.length > 0 && (
+                <div className="card" style={{
+                    marginBottom: 'var(--space-6)', padding: 'var(--space-4)',
+                    background: '#FEF2F2', border: '1px solid #FECACA', borderRadius: 'var(--radius-lg)',
+                    display: 'flex', gap: 'var(--space-3)', alignItems: 'center', flexWrap: 'wrap',
+                }}>
+                    <AlertTriangle size={16} color="#DC2626" />
+                    <span style={{ fontWeight: 600, color: '#DC2626', fontSize: 13 }}>Active Anomalies:</span>
+                    {vehicle.cloud.anomalyFlags.map(f => (
+                        <span key={f} style={{
+                            fontSize: 11, fontWeight: 600, padding: '3px 8px',
+                            borderRadius: 4, background: '#FEE2E2', color: '#DC2626',
+                        }}>
+                            {f.replace(/_/g, ' ')}
+                        </span>
+                    ))}
+                </div>
+            )}
+
+            {/* Live Trend Analysis */}
+            <ChartCard title="Live Trend Analysis" subtitle="Real-time parameter history (last ~2 min)">
                 <div className="tabs">
                     {tabs.map((tab, idx) => (
                         <button
@@ -123,94 +225,84 @@ export default function VehicleDiagnostics() {
                     ))}
                 </div>
                 <ResponsiveContainer width="100%" height={320}>
-                    {activeTab === 3 ? (
-                        <BarChart data={chartDataMap[activeTab]} barSize={24}>
-                            <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" vertical={false} />
-                            <XAxis dataKey="timestamp" tick={{ fontSize: 11, fill: '#94A3B8' }} axisLine={false} tickLine={false} />
-                            <YAxis tick={{ fontSize: 11, fill: '#94A3B8' }} axisLine={false} tickLine={false} />
-                            <Tooltip
-                                contentStyle={{ background: '#0F172A', border: 'none', borderRadius: 8, color: '#F8FAFC', fontSize: 12 }}
-                            />
-                            <Bar dataKey="value" fill={chartColors[activeTab]} radius={[6, 6, 0, 0]} name={chartLabels[activeTab]} />
-                        </BarChart>
-                    ) : (
-                        <AreaChart data={chartDataMap[activeTab]}>
-                            <defs>
-                                <linearGradient id="trendGrad" x1="0" y1="0" x2="0" y2="1">
-                                    <stop offset="0%" stopColor={chartColors[activeTab]} stopOpacity={0.2} />
-                                    <stop offset="100%" stopColor={chartColors[activeTab]} stopOpacity={0} />
-                                </linearGradient>
-                            </defs>
-                            <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" vertical={false} />
-                            <XAxis
-                                dataKey="timestamp"
-                                tick={{ fontSize: 11, fill: '#94A3B8' }}
-                                axisLine={false}
-                                tickLine={false}
-                                tickFormatter={v => typeof v === 'string' && v.includes('-') ? v.substring(5) : v}
-                            />
-                            <YAxis tick={{ fontSize: 11, fill: '#94A3B8' }} axisLine={false} tickLine={false} />
-                            <Tooltip
-                                contentStyle={{ background: '#0F172A', border: 'none', borderRadius: 8, color: '#F8FAFC', fontSize: 12 }}
-                            />
-                            <Area
-                                type="monotone"
-                                dataKey="value"
-                                stroke={chartColors[activeTab]}
-                                strokeWidth={2.5}
-                                fill="url(#trendGrad)"
-                                dot={{ r: 3, fill: chartColors[activeTab], stroke: '#fff', strokeWidth: 2 }}
-                                name={chartLabels[activeTab]}
-                            />
-                        </AreaChart>
-                    )}
+                    <AreaChart data={chartDataMap[activeTab]}>
+                        <defs>
+                            <linearGradient id="trendGrad" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0%" stopColor={chartColors[activeTab]} stopOpacity={0.2} />
+                                <stop offset="100%" stopColor={chartColors[activeTab]} stopOpacity={0} />
+                            </linearGradient>
+                        </defs>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" vertical={false} />
+                        <XAxis
+                            dataKey="timestamp"
+                            tick={{ fontSize: 11, fill: '#94A3B8' }}
+                            axisLine={false}
+                            tickLine={false}
+                        />
+                        <YAxis tick={{ fontSize: 11, fill: '#94A3B8' }} axisLine={false} tickLine={false} />
+                        <Tooltip
+                            contentStyle={{ background: '#0F172A', border: 'none', borderRadius: 8, color: '#F8FAFC', fontSize: 12 }}
+                        />
+                        <Area
+                            type="monotone"
+                            dataKey="value"
+                            stroke={chartColors[activeTab]}
+                            strokeWidth={2.5}
+                            fill="url(#trendGrad)"
+                            dot={false}
+                            name={chartLabels[activeTab]}
+                            isAnimationActive={false}
+                        />
+                    </AreaChart>
                 </ResponsiveContainer>
             </ChartCard>
 
-            {/* Degradation Analysis */}
+            {/* Internal Resistance + Summary */}
             <div className="grid grid-2" style={{ marginTop: 'var(--space-6)' }}>
-                <ChartCard title="Internal Resistance Growth" subtitle="Resistance trend indicating cell degradation">
+                <ChartCard title="Internal Resistance History" subtitle="Live resistance trend for this vehicle">
                     <ResponsiveContainer width="100%" height={260}>
-                        <LineChart data={timeSeries.resistanceGrowth}>
+                        <LineChart data={irHistory}>
                             <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" vertical={false} />
-                            <XAxis dataKey="timestamp" tick={{ fontSize: 10, fill: '#94A3B8' }} axisLine={false} tickLine={false} tickFormatter={v => v.substring(5)} />
+                            <XAxis dataKey="timestamp" tick={{ fontSize: 10, fill: '#94A3B8' }} axisLine={false} tickLine={false} />
                             <YAxis tick={{ fontSize: 11, fill: '#94A3B8' }} axisLine={false} tickLine={false} />
                             <Tooltip contentStyle={{ background: '#0F172A', border: 'none', borderRadius: 8, color: '#F8FAFC', fontSize: 12 }} />
-                            <Line type="monotone" dataKey="value" stroke="#EF4444" strokeWidth={2.5} dot={{ r: 3 }} name="Resistance (mΩ)" />
+                            <Line type="monotone" dataKey="value" stroke="#EF4444" strokeWidth={2.5} dot={false} name="Resistance (mΩ)" isAnimationActive={false} />
                         </LineChart>
                     </ResponsiveContainer>
                 </ChartCard>
 
                 <div className="card diag-degradation-summary">
-                    <h3 className="card-title" style={{ marginBottom: 'var(--space-5)' }}>Degradation Summary</h3>
+                    <h3 className="card-title" style={{ marginBottom: 'var(--space-5)' }}>Live Summary</h3>
                     <div className="diag-degrad-grid">
                         <div className="diag-degrad-item">
                             <span className="diag-degrad-label">Capacity Fade</span>
-                            <span className="diag-degrad-value" style={{ color: 'var(--color-critical)' }}>{vehicle.capacityFade}%</span>
-                            <div className="diag-degrad-bar">
-                                <div style={{ width: `${vehicle.capacityFade * 3}%`, background: 'var(--color-critical)', height: '100%', borderRadius: 4 }} />
-                            </div>
-                        </div>
-                        <div className="diag-degrad-item">
-                            <span className="diag-degrad-label">Remaining Useful Life</span>
-                            <span className="diag-degrad-value" style={{ color: vehicle.rul > 24 ? 'var(--color-success)' : 'var(--color-warning)' }}>
-                                {vehicle.rul} months
+                            <span className="diag-degrad-value" style={{ color: 'var(--color-critical)' }}>
+                                {(100 - vehicle.battery.soh).toFixed(1)}%
                             </span>
                             <div className="diag-degrad-bar">
-                                <div style={{ width: `${Math.min(vehicle.rul / 72 * 100, 100)}%`, background: vehicle.rul > 24 ? 'var(--color-success)' : 'var(--color-warning)', height: '100%', borderRadius: 4 }} />
+                                <div style={{ width: `${(100 - vehicle.battery.soh) * 3}%`, background: 'var(--color-critical)', height: '100%', borderRadius: 4, transition: 'width 0.6s ease' }} />
                             </div>
                         </div>
                         <div className="diag-degrad-item">
-                            <span className="diag-degrad-label">Model Confidence</span>
-                            <span className="diag-degrad-value" style={{ color: 'var(--color-primary)' }}>{vehicle.modelConfidence}%</span>
-                            <div className="diag-degrad-bar">
-                                <div style={{ width: `${vehicle.modelConfidence}%`, background: 'var(--color-primary)', height: '100%', borderRadius: 4 }} />
-                            </div>
+                            <span className="diag-degrad-label">Predicted Monthly Decline</span>
+                            <span className="diag-degrad-value" style={{ color: 'var(--color-warning)' }}>
+                                {vehicle.cloud.predictiveSohDeclineRate.toFixed(3)}%/mo
+                            </span>
                         </div>
                         <div className="diag-degrad-item">
-                            <span className="diag-degrad-label">Degradation Velocity</span>
-                            <span className="diag-degrad-value" style={{ color: vehicle.capacityFade > 15 ? 'var(--color-critical)' : 'var(--color-warning)' }}>
-                                {(vehicle.capacityFade / 24).toFixed(2)}%/mo
+                            <span className="diag-degrad-label">Driver Category</span>
+                            <span className="diag-degrad-value" style={{
+                                color: vehicle.driverScorecard.category === 'Excellent' ? 'var(--color-success)' :
+                                    vehicle.driverScorecard.category === 'Good' ? 'var(--color-primary)' :
+                                        vehicle.driverScorecard.category === 'Moderate' ? 'var(--color-warning)' : 'var(--color-critical)',
+                            }}>
+                                {vehicle.driverScorecard.category}
+                            </span>
+                        </div>
+                        <div className="diag-degrad-item">
+                            <span className="diag-degrad-label">GPS Location</span>
+                            <span className="diag-degrad-value" style={{ fontSize: 12 }}>
+                                {vehicle.gps.latitude.toFixed(4)}, {vehicle.gps.longitude.toFixed(4)}
                             </span>
                         </div>
                     </div>

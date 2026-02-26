@@ -1,7 +1,7 @@
 interface StatusBadgeProps {
     status: 'Normal' | 'Monitor' | 'Critical' | 'Active' | 'Charging' | 'Idle' | 'Maintenance' | 'Offline' |
     'Open' | 'Acknowledged' | 'Resolved' | 'High' | 'Medium' | 'Low' |
-    'Pending' | 'Scheduled' | 'Warning' | 'Info';
+    'Pending' | 'Scheduled' | 'Warning' | 'Info' | 'City' | 'Highway';
 }
 
 const statusConfig: Record<string, { bg: string; color: string; dot?: string }> = {
@@ -14,6 +14,8 @@ const statusConfig: Record<string, { bg: string; color: string; dot?: string }> 
     Critical: { bg: 'var(--color-critical-light)', color: 'var(--color-critical-dark)', dot: 'var(--color-critical)' },
     High: { bg: 'var(--color-critical-light)', color: 'var(--color-critical-dark)', dot: 'var(--color-critical)' },
     Idle: { bg: 'var(--color-bg-alt)', color: 'var(--color-text-secondary)' },
+    City: { bg: '#D1FAE5', color: '#065F46', dot: '#10B981' },
+    Highway: { bg: '#DBEAFE', color: '#1E40AF', dot: '#3B82F6' },
     Maintenance: { bg: '#FEF3C7', color: '#92400E', dot: '#D97706' },
     Offline: { bg: 'var(--color-bg-alt)', color: 'var(--color-text-tertiary)' },
     Open: { bg: 'var(--color-critical-light)', color: 'var(--color-critical-dark)', dot: 'var(--color-critical)' },

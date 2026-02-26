@@ -6,6 +6,7 @@ import {
     Battery,
     Clock,
     ArrowUpDown,
+    Radio,
 } from 'lucide-react';
 import {
     BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
@@ -14,32 +15,64 @@ import {
 import KpiCard from '../components/shared/KpiCard';
 import ChartCard from '../components/shared/ChartCard';
 import StatusBadge from '../components/shared/StatusBadge';
-import { kpis, sohDistribution, degradationTrend, depotHealth, vehicles } from '../data/mockData';
+import { sohDistribution, degradationTrend, depotHealth, vehicles } from '../data/mockData';
+import { useTelemetry } from '../contexts/TelemetryContext';
 import { useState, useMemo } from 'react';
 import './DashboardOverview.css';
 
 export default function DashboardOverview() {
-    const [sortField, setSortField] = useState<string>('riskScore');
-    const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
-    const [filterStatus, setFilterStatus] = useState<string>('All');
+    const { snapshots, secondsAgo, isStreaming } = useTelemetry();
 
-    const riskVehicles = useMemo(() => {
-        let data = vehicles.filter(v => v.riskStatus === 'Critical' || v.riskStatus === 'Monitor' || filterStatus === 'All');
-        if (filterStatus !== 'All') {
-            data = vehicles.filter(v => v.riskStatus === filterStatus);
+    const [sortField, setSortField] = useState<string>('stressIndex');
+    const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+    const [filterRisk, setFilterRisk] = useState<string>('All');
+
+    // ── Live KPIs computed from streaming telemetry ──
+    const liveKpis = useMemo(() => {
+        if (snapshots.length === 0) return null;
+        const totalVehicles = snapshots.length;
+        const charging = snapshots.filter(s => s.cloud.chargingType !== 'Not Charging').length;
+        const active = snapshots.filter(s => s.gps.drivingMode !== 'Idle' && s.gps.drivingMode !== 'Charging').length;
+        const avgSoh = Number((snapshots.reduce((a, s) => a + s.battery.soh, 0) / totalVehicles).toFixed(1));
+        const avgSoc = Number((snapshots.reduce((a, s) => a + s.battery.soc, 0) / totalVehicles).toFixed(1));
+        const highRisk = snapshots.filter(s => s.cloud.degradationRisk === 'High' || s.cloud.stressIndex > 60).length;
+        const avgStress = Number((snapshots.reduce((a, s) => a + s.cloud.stressIndex, 0) / totalVehicles).toFixed(1));
+
+        return {
+            totalVehicles,
+            activeVehicles: active + charging,
+            avgSoh,
+            avgSoc,
+            vehiclesAtRisk: highRisk,
+            avgStress,
+            sparkSoh: snapshots.map(s => s.battery.soh),
+            sparkSoc: snapshots.map(s => s.battery.soc),
+            sparkStress: snapshots.map(s => s.cloud.stressIndex),
+        };
+    }, [snapshots]);
+
+    // ── Live vehicle table (from telemetry) ──
+    const liveVehicles = useMemo(() => {
+        if (snapshots.length === 0) return [];
+        let data = [...snapshots];
+        if (filterRisk !== 'All') {
+            data = data.filter(s => s.cloud.degradationRisk === filterRisk);
         }
         data.sort((a, b) => {
-            const aVal = a[sortField as keyof typeof a];
-            const bVal = b[sortField as keyof typeof b];
-            if (typeof aVal === 'number' && typeof bVal === 'number') {
-                return sortDir === 'asc' ? aVal - bVal : bVal - aVal;
+            let aVal: number, bVal: number;
+            switch (sortField) {
+                case 'stressIndex': aVal = a.cloud.stressIndex; bVal = b.cloud.stressIndex; break;
+                case 'soh': aVal = a.battery.soh; bVal = b.battery.soh; break;
+                case 'soc': aVal = a.battery.soc; bVal = b.battery.soc; break;
+                case 'temp': aVal = a.battery.batteryTemperature; bVal = b.battery.batteryTemperature; break;
+                case 'current': aVal = a.battery.packCurrent; bVal = b.battery.packCurrent; break;
+                case 'score': aVal = a.driverScorecard.score; bVal = b.driverScorecard.score; break;
+                default: aVal = a.cloud.stressIndex; bVal = b.cloud.stressIndex;
             }
-            return sortDir === 'asc'
-                ? String(aVal).localeCompare(String(bVal))
-                : String(bVal).localeCompare(String(aVal));
+            return sortDir === 'asc' ? aVal - bVal : bVal - aVal;
         });
-        return data.slice(0, 15);
-    }, [sortField, sortDir, filterStatus]);
+        return data;
+    }, [snapshots, sortField, sortDir, filterRisk]);
 
     const handleSort = (field: string) => {
         if (sortField === field) {
@@ -61,71 +94,82 @@ export default function DashboardOverview() {
         />
     );
 
+    // Use live values if streaming, fall back to static
+    const kpiTotal = liveKpis?.totalVehicles ?? vehicles.length;
+    const kpiActive = liveKpis?.activeVehicles ?? 0;
+    const kpiSoh = liveKpis?.avgSoh ?? 0;
+    const kpiRisk = liveKpis?.vehiclesAtRisk ?? 0;
+    const kpiSoc = liveKpis?.avgSoc ?? 0;
+    const kpiStress = liveKpis?.avgStress ?? 0;
+
     return (
         <div className="page">
             <div className="page-header">
                 <h1 className="page-title">Dashboard Overview</h1>
-                <p className="page-subtitle">Real-time fleet battery intelligence — Last updated 2 min ago</p>
+                <p className="page-subtitle">
+                    Real-time fleet battery intelligence —{' '}
+                    {isStreaming ? (
+                        <span style={{ color: 'var(--color-success)', fontWeight: 600 }}>
+                            <Radio size={12} style={{ verticalAlign: 'middle', marginRight: 4, animation: 'pulse 1.5s infinite' }} />
+                            Live · updated {secondsAgo}s ago
+                        </span>
+                    ) : (
+                        'Connecting…'
+                    )}
+                </p>
             </div>
 
             {/* KPI Cards */}
             <div className="grid grid-6 animate-stagger" style={{ marginBottom: 'var(--space-8)' }}>
                 <KpiCard
                     label="Total Vehicles"
-                    value={kpis.totalVehicles}
-                    trend={kpis.trends.totalVehicles}
-                    sparklineData={kpis.sparklines.totalVehicles}
+                    value={kpiTotal}
                     accentColor="#2563EB"
                     icon={<Truck size={18} color="#2563EB" />}
                     iconBg="#DBEAFE"
                 />
                 <KpiCard
-                    label="Active Vehicles"
-                    value={kpis.activeVehicles}
-                    trend={kpis.trends.activeVehicles}
-                    sparklineData={kpis.sparklines.activeVehicles}
+                    label="Active / Charging"
+                    value={kpiActive}
                     accentColor="#10B981"
                     icon={<Zap size={18} color="#10B981" />}
                     iconBg="#D1FAE5"
+                    sparklineData={liveKpis?.sparkSoc}
                 />
                 <KpiCard
                     label="Avg Fleet SOH"
-                    value={kpis.avgFleetSoh}
+                    value={kpiSoh}
                     unit="%"
-                    trend={kpis.trends.avgFleetSoh}
-                    sparklineData={kpis.sparklines.avgFleetSoh}
                     accentColor="#8B5CF6"
                     icon={<Activity size={18} color="#8B5CF6" />}
                     iconBg="#EDE9FE"
+                    sparklineData={liveKpis?.sparkSoh}
                 />
                 <KpiCard
                     label="Vehicles at Risk"
-                    value={kpis.vehiclesAtRisk}
-                    trend={kpis.trends.vehiclesAtRisk}
-                    sparklineData={kpis.sparklines.vehiclesAtRisk}
+                    value={kpiRisk}
                     accentColor="#EF4444"
                     icon={<AlertTriangle size={18} color="#EF4444" />}
                     iconBg="#FEE2E2"
+                    sparklineData={liveKpis?.sparkStress}
                 />
                 <KpiCard
                     label="Average SOC"
-                    value={kpis.avgSoc}
+                    value={kpiSoc}
                     unit="%"
-                    trend={kpis.trends.avgSoc}
-                    sparklineData={kpis.sparklines.avgSoc}
                     accentColor="#F59E0B"
                     icon={<Battery size={18} color="#F59E0B" />}
                     iconBg="#FEF3C7"
+                    sparklineData={liveKpis?.sparkSoc}
                 />
                 <KpiCard
-                    label="Fleet Downtime"
-                    value={kpis.fleetDowntimePercent}
-                    unit="%"
-                    trend={kpis.trends.fleetDowntimePercent}
-                    sparklineData={kpis.sparklines.fleetDowntimePercent}
+                    label="Avg Stress Index"
+                    value={kpiStress}
+                    unit="/100"
                     accentColor="#6366F1"
                     icon={<Clock size={18} color="#6366F1" />}
                     iconBg="#EEF2FF"
+                    sparklineData={liveKpis?.sparkStress}
                 />
             </div>
 
@@ -218,17 +262,17 @@ export default function DashboardOverview() {
                 </ChartCard>
             </div>
 
-            {/* Risk Overview Table */}
+            {/* Live Fleet Telemetry Table */}
             <ChartCard
-                title="Risk Overview"
-                subtitle="Vehicles sorted by risk score — click headers to sort"
+                title="Live Fleet Telemetry"
+                subtitle={`Real-time data from ${liveVehicles.length} vehicles — click headers to sort`}
                 actions={
                     <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
-                        {['All', 'Critical', 'Monitor', 'Normal'].map(s => (
+                        {['All', 'High', 'Medium', 'Low'].map(s => (
                             <button
                                 key={s}
-                                className={`btn btn-sm ${filterStatus === s ? 'btn-primary' : 'btn-secondary'}`}
-                                onClick={() => setFilterStatus(s)}
+                                className={`btn btn-sm ${filterRisk === s ? 'btn-primary' : 'btn-secondary'}`}
+                                onClick={() => setFilterRisk(s)}
                             >
                                 {s}
                             </button>
@@ -240,50 +284,112 @@ export default function DashboardOverview() {
                     <table>
                         <thead>
                             <tr>
-                                <th onClick={() => handleSort('id')}>Vehicle ID <SortIcon field="id" /></th>
+                                <th>Vehicle</th>
+                                <th onClick={() => handleSort('soc')}>SOC <SortIcon field="soc" /></th>
                                 <th onClick={() => handleSort('soh')}>SOH <SortIcon field="soh" /></th>
-                                <th onClick={() => handleSort('riskScore')}>Risk Score <SortIcon field="riskScore" /></th>
-                                <th onClick={() => handleSort('failureProbability')}>Failure Prob. <SortIcon field="failureProbability" /></th>
-                                <th>Dominant Risk Factor</th>
-                                <th>Recommended Action</th>
-                                <th onClick={() => handleSort('riskStatus')}>Status <SortIcon field="riskStatus" /></th>
+                                <th onClick={() => handleSort('current')}>Current <SortIcon field="current" /></th>
+                                <th onClick={() => handleSort('temp')}>Temp <SortIcon field="temp" /></th>
+                                <th onClick={() => handleSort('stressIndex')}>Stress <SortIcon field="stressIndex" /></th>
+                                <th>Risk</th>
+                                <th>Charging</th>
+                                <th onClick={() => handleSort('score')}>Driver <SortIcon field="score" /></th>
+                                <th>Flags</th>
                             </tr>
                         </thead>
                         <tbody>
-                            {riskVehicles.map(v => (
-                                <tr key={v.id}>
-                                    <td style={{ fontWeight: 600, color: 'var(--color-text-primary)' }}>{v.id}</td>
+                            {liveVehicles.map(v => (
+                                <tr key={v.vehicleId}>
+                                    <td style={{ fontWeight: 600, color: 'var(--color-text-primary)' }}>{v.vehicleId}</td>
                                     <td>
                                         <span style={{
-                                            color: v.soh >= 90 ? 'var(--color-success)' : v.soh >= 80 ? 'var(--color-warning)' : 'var(--color-critical)',
-                                            fontWeight: 600
+                                            color: v.battery.soc >= 50 ? 'var(--color-success)' : v.battery.soc >= 20 ? 'var(--color-warning)' : 'var(--color-critical)',
+                                            fontWeight: 600,
+                                            fontFamily: 'monospace',
                                         }}>
-                                            {v.soh}%
+                                            {v.battery.soc.toFixed(1)}%
                                         </span>
                                     </td>
                                     <td>
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                        <span style={{
+                                            color: v.battery.soh >= 90 ? 'var(--color-success)' : v.battery.soh >= 85 ? 'var(--color-warning)' : 'var(--color-critical)',
+                                            fontWeight: 600,
+                                            fontFamily: 'monospace',
+                                        }}>
+                                            {v.battery.soh.toFixed(1)}%
+                                        </span>
+                                    </td>
+                                    <td style={{ fontFamily: 'monospace', fontSize: 12, fontWeight: 600 }}>
+                                        <span style={{ color: v.battery.packCurrent < 0 ? '#2563EB' : 'var(--color-text-primary)' }}>
+                                            {v.battery.packCurrent > 0 ? '+' : ''}{v.battery.packCurrent.toFixed(1)}A
+                                        </span>
+                                    </td>
+                                    <td>
+                                        <span style={{
+                                            fontFamily: 'monospace', fontSize: 12, fontWeight: 600,
+                                            color: v.battery.batteryTemperature > 45 ? 'var(--color-critical)' : v.battery.batteryTemperature > 38 ? 'var(--color-warning)' : 'var(--color-text-primary)',
+                                        }}>
+                                            {v.battery.batteryTemperature.toFixed(1)}°C
+                                        </span>
+                                    </td>
+                                    <td>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                                             <div style={{
-                                                width: 60,
-                                                height: 6,
-                                                background: 'var(--color-bg-alt)',
-                                                borderRadius: 3,
-                                                overflow: 'hidden',
+                                                width: 50, height: 6, background: 'var(--color-bg-alt)',
+                                                borderRadius: 3, overflow: 'hidden',
                                             }}>
                                                 <div style={{
-                                                    width: `${v.riskScore}%`,
+                                                    width: `${v.cloud.stressIndex}%`,
                                                     height: '100%',
-                                                    background: v.riskScore > 70 ? 'var(--color-critical)' : v.riskScore > 35 ? 'var(--color-warning)' : 'var(--color-success)',
+                                                    background: v.cloud.stressIndex > 65 ? 'var(--color-critical)' : v.cloud.stressIndex > 35 ? 'var(--color-warning)' : 'var(--color-success)',
                                                     borderRadius: 3,
+                                                    transition: 'width 0.6s ease',
                                                 }} />
                                             </div>
-                                            <span style={{ fontWeight: 600, fontSize: 12 }}>{v.riskScore}</span>
+                                            <span style={{ fontWeight: 600, fontSize: 12, fontFamily: 'monospace' }}>
+                                                {v.cloud.stressIndex.toFixed(0)}
+                                            </span>
                                         </div>
                                     </td>
-                                    <td style={{ fontWeight: 500 }}>{v.failureProbability}%</td>
-                                    <td>{v.dominantRiskFactor}</td>
-                                    <td style={{ fontSize: 12 }}>{v.recommendedAction}</td>
-                                    <td><StatusBadge status={v.riskStatus} /></td>
+                                    <td><StatusBadge status={v.cloud.degradationRisk} /></td>
+                                    <td>
+                                        <span style={{
+                                            fontSize: 11, fontWeight: 500, padding: '2px 6px', borderRadius: 4,
+                                            background: v.cloud.chargingType === 'DC Fast' ? '#DBEAFE' : v.cloud.chargingType === 'AC' ? '#D1FAE5' : 'transparent',
+                                            color: v.cloud.chargingType === 'DC Fast' ? '#2563EB' : v.cloud.chargingType === 'AC' ? '#059669' : 'var(--color-text-tertiary)',
+                                        }}>
+                                            {v.cloud.chargingType}
+                                        </span>
+                                    </td>
+                                    <td>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                                            <span style={{
+                                                fontWeight: 700, fontSize: 13, fontFamily: 'monospace',
+                                                color: v.driverScorecard.score >= 85 ? 'var(--color-success)' : v.driverScorecard.score >= 70 ? '#2563EB' : v.driverScorecard.score >= 50 ? 'var(--color-warning)' : 'var(--color-critical)',
+                                            }}>
+                                                {v.driverScorecard.score.toFixed(0)}
+                                            </span>
+                                            <span style={{ fontSize: 10, color: 'var(--color-text-tertiary)' }}>
+                                                {v.driverScorecard.trend === 'improving' ? '↑' : v.driverScorecard.trend === 'declining' ? '↓' : '→'}
+                                            </span>
+                                        </div>
+                                    </td>
+                                    <td>
+                                        {v.cloud.anomalyFlags.length > 0 ? (
+                                            <div style={{ display: 'flex', gap: 3, flexWrap: 'wrap' }}>
+                                                {v.cloud.anomalyFlags.slice(0, 2).map(f => (
+                                                    <span key={f} style={{
+                                                        fontSize: 9, fontWeight: 600, padding: '1px 5px',
+                                                        borderRadius: 3, background: '#FEE2E2', color: '#DC2626',
+                                                        whiteSpace: 'nowrap',
+                                                    }}>
+                                                        {f.replace(/_/g, ' ')}
+                                                    </span>
+                                                ))}
+                                            </div>
+                                        ) : (
+                                            <span style={{ fontSize: 11, color: 'var(--color-text-tertiary)' }}>—</span>
+                                        )}
+                                    </td>
                                 </tr>
                             ))}
                         </tbody>
